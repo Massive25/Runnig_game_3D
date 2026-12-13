@@ -1,0 +1,169 @@
+<!DOCTYPE html>
+<html>
+<head>
+<title>Temple Run 3D</title>
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+<style>
+  body { margin:0; overflow:hidden; background:#000; color:white; font-family:Arial; }
+  #hud { position:fixed; top:15px; left:15px; right:15px; display:flex; justify-content:space-between; font-size:20px; font-weight:bold; z-index:10; }
+  #over { position:fixed; top:35%; left:0; width:100%; text-align:center; font-size:32px; display:none; background:rgba(0,0,0,0.7); padding:20px; z-index:20; }
+  button { padding:12px 25px; font-size:18px; background:#ffcc00; border:none; border-radius:10px; }
+</style>
+</head>
+<body>
+<div id="hud"><div id="score">Score: 0</div><div id="coins">Coins: 0</div></div>
+<div id="over"><div id="final"></div><br><button onclick="location.reload()">RUN AGAIN</button></div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+let scene = new THREE.Scene();
+scene.background = new THREE.Color(0x87ceeb);
+scene.fog = new THREE.Fog(0x87ceeb, 20, 80);
+let camera = new THREE.PerspectiveCamera(70, innerWidth/innerHeight, 0.1, 1000);
+let renderer = new THREE.WebGLRenderer();
+renderer.setSize(innerWidth, innerHeight);
+document.body.appendChild(renderer.domElement);
+
+// Lights
+scene.add(new THREE.AmbientLight(0xffffff, 0.8));
+let sun = new THREE.DirectionalLight(0xffffff, 0.8);
+sun.position.set(5,10,5); scene.add(sun);
+
+// Ground - temple path
+let groundMat = new THREE.MeshLambertMaterial({color: 0x8B5A2B});
+let ground = new THREE.Mesh(new THREE.BoxGeometry(9, 0.5, 200), groundMat);
+ground.position.set(0,-0.25,-80); scene.add(ground);
+// Side walls
+for(let side of [-5,5]){
+  let wall = new THREE.Mesh(new THREE.BoxGeometry(0.5,4,200), new THREE.MeshLambertMaterial({color:0x6b4423}));
+  wall.position.set(side,1.5,-80); scene.add(wall);
+}
+
+// Player
+let player = new THREE.Group();
+let body = new THREE.Mesh(new THREE.BoxGeometry(0.8,1.2,0.5), new THREE.MeshLambertMaterial({color:0x00ccff}));
+body.position.y = 0.6; player.add(body);
+let head = new THREE.Mesh(new THREE.BoxGeometry(0.6,0.6,0.6), new THREE.MeshLambertMaterial({color:0xffcc99}));
+head.position.y = 1.5; player.add(head);
+player.position.set(0,0,0); scene.add(player);
+
+camera.position.set(0,3.5,5);
+camera.lookAt(0,1,-10);
+
+let lanes = [-2.6, 0, 2.6];
+let laneIndex = 1;
+let targetX = 0;
+let isJumping = false, velY = 0, isSliding = false, slideTime = 0;
+let score = 0, coinCount = 0, speed = 0.25, gameOver = false;
+let obstacles = [], coins = [], pillars = [];
+
+// Pillars moving for effect
+for(let i=0;i<15;i++){
+  let p = new THREE.Mesh(new THREE.BoxGeometry(1,6,1), new THREE.MeshLambertMaterial({color:0xaaaaaa}));
+  let side = i%2===0 ? -6.5 : 6.5;
+  p.position.set(side,3,-i*15); scene.add(p); pillars.push(p);
+}
+
+function spawn(){
+  let r = Math.random();
+  let lane = lanes[Math.floor(Math.random()*3)];
+  if(r < 0.4){
+    // Full block - must dodge lane
+    let o = new THREE.Mesh(new THREE.BoxGeometry(1.8,1.8,1), new THREE.MeshLambertMaterial({color:0x333333}));
+    o.position.set(lane,0.9,-60); o.userData.type='block'; scene.add(o); obstacles.push(o);
+  } else if(r < 0.7){
+    // Low barrier - must JUMP
+    let o = new THREE.Mesh(new THREE.BoxGeometry(2.2,0.8,0.6), new THREE.MeshLambertMaterial({color:0xff3333}));
+    o.position.set(lane,0.4,-60); o.userData.type='jump'; scene.add(o); obstacles.push(o);
+  } else if(r < 0.85){
+    // High bar - must SLIDE
+    let o = new THREE.Mesh(new THREE.BoxGeometry(2.2,1.2,0.6), new THREE.MeshLambertMaterial({color:0xff9900}));
+    o.position.set(lane,1.8,-60); o.userData.type='slide'; scene.add(o); obstacles.push(o);
+  } else {
+    // Coin line
+    for(let i=0;i<4;i++){
+      let c = new THREE.Mesh(new THREE.CylinderGeometry(0.35,0.35,0.1,12), new THREE.MeshLambertMaterial({color:0xffcc00}));
+      c.rotation.z = Math.PI/2; c.position.set(lane,1,-60 - i*2); scene.add(c); coins.push(c);
+    }
+  }
+}
+
+function doJump(){ if(!isJumping && !isSliding){ isJumping=true; velY=0.22; } }
+function doSlide(){ if(!isSliding){ isSliding=true; slideTime=35; player.scale.y=0.5; } }
+function moveLeft(){ laneIndex=Math.max(0,laneIndex-1); targetX=lanes[laneIndex]; }
+function moveRight(){ laneIndex=Math.min(2,laneIndex+1); targetX=lanes[laneIndex]; }
+
+document.addEventListener('keydown', e=>{
+  if(e.key==='ArrowLeft'||e.key==='a') moveLeft();
+  if(e.key==='ArrowRight'||e.key==='d') moveRight();
+  if(e.key==='ArrowUp'||e.key==='w'||e.key===' ') doJump();
+  if(e.key==='ArrowDown'||e.key==='s') doSlide();
+});
+
+// Touch swipe
+let sx=0, sy=0;
+document.addEventListener('touchstart', e=>{ sx=e.touches[0].clientX; sy=e.touches[0].clientY; });
+document.addEventListener('touchend', e=>{
+  let dx=e.changedTouches[0].clientX-sx, dy=e.changedTouches[0].clientY-sy;
+  if(Math.abs(dx)>Math.abs(dy)){
+    if(dx>30) moveRight(); else if(dx<-30) moveLeft();
+  } else {
+    if(dy<-30) doJump(); else if(dy>30) doSlide();
+  }
+});
+
+function endGame(){
+  gameOver=true;
+  document.getElementById('final').innerHTML = GAME OVER<br>Score: ${Math.floor(score)}<br>Coins: ${coinCount};
+  document.getElementById('over').style.display='block';
+}
+
+function animate(){
+  if(gameOver) return;
+  requestAnimationFrame(animate);
+  score += speed*2;
+  document.getElementById('score').innerText='Score: '+Math.floor(score);
+  document.getElementById('coins').innerText='Coins: '+coinCount;
+  if(Math.random()<0.025) spawn();
+  if(score>500) speed = 0.25 + score/8000;
+
+  // Player lane move
+  player.position.x += (targetX - player.position.x)*0.2;
+  // Jump physics
+  if(isJumping){
+    player.position.y += velY; velY -= 0.015;
+    if(player.position.y<=0){ player.position.y=0; isJumping=false; }
+  }
+  // Slide timer
+  if(isSliding){ slideTime--; if(slideTime<=0){ isSliding=false; player.scale.y=1; } }
+  // Legs animation
+  body.rotation.x = Math.sin(Date.now()*0.02)*0.2;
+
+  // Obstacles
+  for(let i=obstacles.length-1;i>=0;i--){
+    let o=obstacles[i]; o.position.z += speed*2.5;
+    if(o.position.z>8){ scene.remove(o); obstacles.splice(i,1); continue; }
+    if(Math.abs(o.position.z-player.position.z)<0.9 && Math.abs(o.position.x-player.position.x)<1.2){
+      let hit=false;
+      if(o.userData.type==='block') hit=true;
+      if(o.userData.type==='jump' && player.position.y<0.6) hit=true;
+      if(o.userData.type==='slide' && !isSliding) hit=true;
+      if(hit) endGame();
+    }
+  }
+  // Coins
+  for(let i=coins.length-1;i>=0;i--){
+    let c=coins[i]; c.position.z += speed*2.5; c.rotation.x+=0.1;
+    if(c.position.z>8){ scene.remove(c); coins.splice(i,1); continue; }
+    if(Math.abs(c.position.z-player.position.z)<0.8 && Math.abs(c.position.x-player.position.x)<1){
+      scene.remove(c); coins.splice(i,1); coinCount++; score+=50;
+    }
+  }
+  // Pillars loop
+  for(let p of pillars){ p.position.z += speed*2.5; if(p.position.z>10) p.position.z-=210; }
+  renderer.render(scene,camera);
+}
+animate();
+</script>
+</body>
+</html>
