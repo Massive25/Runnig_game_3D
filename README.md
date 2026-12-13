@@ -9,7 +9,7 @@ A Temple Run style 3D endless runner game made with HTML + Three.js
 - Avoid obstacles and collect coins
 
 ## Play Online
-Open the live link from GitHub Pages
+Open the live link from GitHub Pages. The game entry point is `index.html`.
 
 ## Built With
 - HTML
